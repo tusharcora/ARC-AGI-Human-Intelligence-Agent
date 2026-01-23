@@ -1,0 +1,19 @@
+# Mark all Python files as detectable
+*.py linguist-detectable=true
+
+# Mark the ARC-AGI-master directory as vendor code (starter code/testing interface)
+# This prevents JavaScript/HTML/CSS files from affecting language statistics
+ARC-AGI-master/** linguist-vendored=true
+
+# Mark JSON data files as data (not code)
+*.json linguist-documentation=false
+*.json linguist-generated=false
+
+# Mark PDF files as documentation
+*.pdf linguist-documentation=true
+
+# Mark CSV files as data
+*.csv linguist-documentation=false
+
+# Ensure Python is the primary language
+*.py linguist-language=Python
