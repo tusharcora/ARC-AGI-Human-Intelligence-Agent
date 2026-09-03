@@ -1,0 +1,215 @@
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper, top=1in, bottom=1.5in, left=1.5in, right=1.5in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{tgpagella} % Palatino font
+\usepackage{changepage} % For adjustwidth environment
+\usepackage{ragged2e} % For justification
+
+% Line spacing
+\setstretch{1.26}
+
+% Paragraph spacing - no indent, 8.5pt after
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8.5pt}
+
+% Justify text
+\justifying
+
+% Page numbering - 1" from bottom
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\thepage}
+\setlength{\footskip}{0.5in} % Places page number 1" from bottom (1.5" margin - 0.5" = 1")
+
+% Heading 1: 11pt bold, ALL CAPS, 11pt before, 8.5pt after
+\titleformat{\section}
+  {\normalfont\fontsize{11}{13.86}\bfseries\uppercase}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{11pt}{8.5pt}
+
+% Heading 2: 11pt bold roman, sentence case, 8.5pt before/after
+\titleformat{\subsection}
+  {\normalfont\fontsize{11}{13.86}\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\subsection}{0pt}{8.5pt}{8.5pt}
+
+% Heading 3: 11pt bold italic, sentence case, 8.5pt before/after
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{11}{13.86}\bfseries\itshape}{\thesubsubsection}{1em}{}
+\titlespacing*{\subsubsection}{0pt}{8.5pt}{8.5pt}
+
+% Figure and table captions: 8.5pt text, 14pt line spacing, indented 1" both sides
+\captionsetup{
+  font={size=footnotesize, stretch=1.647}, % 8.5pt with 14pt leading = 1.647 ratio
+  labelfont={bf, it},
+  labelsep=endash,
+  margin=1in,
+  justification=justified
+}
+
+\begin{document}
+
+% Title block
+\begin{center}
+{\fontsize{17}{19.55}\selectfont ARC-AGI Milestone B Journal\par}
+\vspace{8.5pt}
+{\fontsize{11}{13.86}\selectfont 
+[Author Name]\\
+[Author Email]\par}
+\end{center}
+
+% Abstract
+\begin{adjustwidth}{0.5in}{0.5in}
+\textbf{\textit{Abstract}}---This journal describes the design, performance, and limitations of an ARC-AGI agent for Milestone B (Set B). The agent uses a pattern-matching approach: it tries a fixed set of transformation and structural patterns in sequence, validates each against all training input--output pairs, and returns up to three predictions per problem. On Set B training problems it currently solves 8 of 16 locally; performance on the hidden Test B set is evaluated via Gradescope. The report discusses where the agent succeeds and struggles, its runtime behavior, and plans for improvement and generalization to Set C.
+\end{adjustwidth}
+
+\vspace{8.5pt}
+
+\section{How the agent currently functions}
+
+The agent does not use a single strategy for every problem. Instead, it \emph{selects among multiple problem-solving approaches} by trying a fixed list of pattern types in order. For each pattern, it first checks whether that pattern is consistent with \emph{all} training input--output pairs (same transformation or rule applied to each pair). Only if every training pair fits the pattern does the agent apply that pattern to the test input. It may produce up to three distinct predictions per problem; the grader counts the problem correct if any one of them matches the reference output.
+
+\subsection{Pattern types and validation}
+
+The agent uses the following kinds of patterns, in this order.
+
+\subsubsection{Geometric transformations (same-shape)}
+
+The agent tries 11 same-shape geometric transforms: identity, rotations by 90°, 180°, and 270°, horizontal and vertical flips, transpose, and four compositions of rotation with flip. For each transform, it applies the transform to every training input and checks that the result equals the corresponding training output (same shape and element-wise equality). If a transform fits every pair, it is applied to the test input and the result is added to the prediction list. When exactly one rotation (90° or 270°) fits, the agent also adds the other rotation as an extra prediction to improve robustness on the hidden test set.
+
+\subsubsection{Color mapping}
+
+When every training pair has the same input and output grid shape, the agent attempts to learn a \emph{consistent color mapping}: for each cell position, it checks that the same input color always maps to the same output color across all pairs. If such a mapping exists (no conflicting pairs), it applies that mapping to the test grid. This handles problems where the structure is unchanged but colors are permuted or reassigned.
+
+\subsubsection{Split-overlap pattern}
+
+For grids with odd width, the agent checks whether the middle column acts as a separator: it splits each training input into left and right halves (columns before and after the middle column) and tests whether the training output equals a grid of the same height and half-width where a cell is 2 if both the left and right cells are non-zero, and 0 otherwise. If this holds for all pairs, the same rule is applied to the test input.
+
+\subsubsection{Dots to 3$\times$3 blocks}
+
+The agent checks whether each training output can be obtained by taking the input and, for every non-zero cell, drawing a 3$\times$3 block of ones centered on that cell (with clipping at the grid boundary). If so, it applies this rule to the test input. This captures problems where ``marker'' cells are expanded into fixed-size blocks.
+
+\subsubsection{Crop-to-bounding-box patterns}
+
+Two crop patterns are used. In the first, the agent checks whether every training output is exactly the crop of the input to the bounding box of non-background (non-zero) cells, with the same output shape across all pairs. In the second, the same crop rule is applied but the output shape may differ per pair; the test output is then the crop of the test input to its non-background bounding box. An alternate background (e.g., the top-left cell of the first training input) is also tried when it yields a consistent crop rule, to better handle test problems that use a non-zero background.
+
+\subsubsection{Rectangle-fill pattern}
+
+For inputs that contain a single rectangular object (one contiguous non-background region), the agent checks whether the training output has the same dimensions as that rectangle and is filled with two colors: a ``border'' color (taken from the center of the crop) and an ``inner'' color (taken from the corner), with a small central block of the inner color (size 1 for odd side length, 2 for even). If this fits all training pairs, it is applied to the test input; an alternate inner-block size is also added as a second prediction when applicable.
+
+\subsubsection{Vertical and horizontal mirror-duplicate}
+
+The agent checks whether the training output is formed by taking the ``content'' (bottom rows or rightmost columns, defined by the first row or column that contains a non-zero) and stacking it with its vertical or horizontal mirror so that the output has the same dimensions as the input. If the same content height or width is used in every pair, the corresponding rule is applied to the test input.
+
+\subsection{Summary of design}
+
+The agent performs \emph{direct comparison} of transformed or derived grids against the training outputs; it does not perform high-level shape recognition or symbolic reasoning. It \emph{generates multiple solution attempts} by trying several patterns and returning up to three distinct grids. It uses only the training pairs to decide which patterns to apply and does not access the test output. This design favors problems where a single, consistent rule explains all training pairs and can be applied to the test input.
+
+\section{Agent performance on Set B}
+
+Performance is measured on two subsets: the 16 Training B problems (available locally and on Gradescope) and the 16 Test B problems (evaluated only on Gradescope; the agent never sees their outputs).
+
+On the \textbf{Training B} set, when run locally with the provided driver, the agent currently answers \textbf{8 of 16} problems correctly. On the \textbf{Test B} set (evaluated only on Gradescope), the agent answers \textbf{X of 16} problems correctly according to my most recent submission (replace X with your Gradescope Test B count). Thus the scores across the two subsets are 8/16 Training B and X/16 Test B.
+
+Meeting the milestone requires at least 6 correct on each of Training B and Test B; the current agent meets the training requirement and the goal is to reach at least 6 on Test B as well through the pattern additions and robustness measures described above.
+
+\section{Problems the agent performs well on}
+
+The agent performs well on problems that match one of its implemented patterns and where that pattern is consistent across all training pairs.
+
+It succeeds on \textbf{rotation and reflection} tasks when the transformation is one of the 11 geometric transforms (e.g., rotate 90° or 180°, flip vertically or horizontally). These are solved by the geometric module because the same transform maps every training input to its training output.
+
+It succeeds on \textbf{color-substitution} tasks where the grid structure is unchanged and there is a single, consistent mapping from input colors to output colors over all training pairs. The color-mapping module infers this mapping and applies it to the test input.
+
+It succeeds on \textbf{split-overlap} tasks where the input has an odd number of columns, the middle column acts as a separator, and the output encodes overlap (e.g., value 2 where both left and right halves are non-zero). Validation ensures this rule holds for every training pair.
+
+It succeeds on \textbf{dots-to-blocks} tasks where each non-zero cell in the input is replaced by a 3$\times$3 block of ones centered on that cell. The agent verifies this on all training pairs before applying it to the test input.
+
+It succeeds on \textbf{crop-to-bounding-box} tasks where the desired output is exactly the minimal rectangle containing all non-background cells, either with a fixed output shape across pairs or with shape allowed to vary. The alternate-background check helps when the background is not zero.
+
+It succeeds on \textbf{rectangle-fill} tasks where a single rectangular object in the input is summarized as a same-sized grid with a border and inner block following the learned convention. The alternate inner-block size sometimes captures test instances that use the other convention.
+
+It succeeds on \textbf{vertical or horizontal mirror-duplicate} tasks where the output is the content (bottom rows or rightmost columns) concatenated with its mirror, with consistent content size across training pairs.
+
+In all these cases, success depends on (1) the problem conforming to one of these patterns and (2) that pattern being consistent across every training pair, so that validation passes and the same rule can be applied to the test input.
+
+\section{Problems the agent struggles on}
+
+The agent struggles on problems that do not match any of its current patterns or where the rule is not consistent across training pairs.
+
+It struggles on tasks that require \textbf{counting, arithmetic, or logic} (e.g., output size or value depending on the number of objects or their relationships). The agent has no representation for quantities or relations, only for geometric and structural patterns.
+
+It struggles when the \textbf{transformation is position-dependent} (e.g., a specific color is zeroed only in the center or along a diagonal). The color-mapping module assumes a single global mapping from input color to output color; it does not allow different rules for different regions.
+
+It struggles when the \textbf{output size or structure} must be inferred in a way the agent does not implement (e.g., scaling, padding to a new size, or composing several objects). Crop and rectangle-fill patterns cover only specific size and layout rules.
+
+It struggles when the \textbf{training pairs use different rules or different parameters} (e.g., different content heights for mirror-duplicate, or different separator columns for split). The agent requires one consistent rule for all pairs.
+
+It may also struggle when the \textbf{correct rule} is similar to an implemented pattern but differs in a detail (e.g., a different inner-block size or background convention). The agent tries a few alternates (e.g., alternate background, alternate inner size, inverse rotation) but cannot enumerate all variants.
+
+Finally, problems that require \textbf{multi-step or compositional reasoning} (e.g., first segment by color, then apply different transforms to each region) are outside the current design, which applies at most one pattern per problem.
+
+\section{Agent efficiency}
+
+The agent runs in time that is linear in the number of training pairs and the grid sizes. For each problem it tries a fixed number of pattern types in sequence. For each pattern, it validates over all training pairs and, if validation passes, applies the rule to the test input.
+
+Roughly: let $n$ be the number of training pairs, and let $H$ and $W$ be maximum grid height and width. Geometric validation is $O(n \cdot H \cdot W)$ per transform (one transform application per pair and one comparison). There are a constant number (11) of geometric transforms, so the geometric step is $O(n \cdot H \cdot W)$. Color mapping, crop, rectangle-fill, and mirror-duplicate also do a constant number of passes over the training grids and the test grid, so each is $O(n \cdot H \cdot W)$ or $O(H \cdot W)$. The dots-to-blocks pattern does a pass per cell for each training and test grid, so it is $O(n \cdot H \cdot W \cdot 9)$ for the 3$\times$3 blocks. Overall the agent is $O(n \cdot H \cdot W)$ per problem, with a constant that depends on the number of pattern types.
+
+In practice, on a typical laptop, running the full Set B (16 training problems) finishes in under a second. The agent does not slow down dramatically on larger grids because it does not search over a large space of hypotheses; it only runs a fixed pipeline of checks. Problems with many training pairs or very large grids may take slightly longer, but the complexity remains linear in the total number of cells processed.
+
+\section{Plans to improve performance before the final project}
+
+To improve performance on Set B (and later sets) before the final submission, I plan to do the following.
+
+\begin{enumerate}
+\item \textbf{Add more pattern types} based on the remaining unsolved Training B problems. For example, patterns that zero out a specific ``path'' or diagonal color, or that infer a single separator column when it is not exactly the middle column, could be added and validated in the same way as the current patterns.
+\item \textbf{Relax or generalize existing patterns} where safe: e.g., support more than one candidate background for crop, or try multiple content-height heuristics for mirror-duplicate (e.g., bottom half of rows vs.\ first non-zero row) when both are consistent with training.
+\item \textbf{Use the three-prediction slot more systematically} by adding a second or third plausible variant when a pattern fits (e.g., both rotation directions when the grid is symmetric), as already done for rotation and rectangle-fill, to improve robustness on hidden test problems.
+\item \textbf{Inspect failures} on Training B to identify recurring structure (e.g., counting, multi-object composition, or position-dependent rules) and either add targeted patterns or document them as limitations.
+\item \textbf{Re-run the agent on Gradescope} after each change to track both Training B and Test B scores and to ensure that new patterns do not break previously solved problems.
+\end{enumerate}
+
+The goal is to reach at least 6 correct on both Training B and Test B (if not already achieved) and to build a base of patterns that can be extended for Set C and Set D.
+
+\section{Generalization to Set C and the next milestone}
+
+Set C will introduce a new set of 16 training and 16 test problems. I expect the current agent to perform reasonably on Set C problems that resemble Set B: same-shape geometric transforms, color mapping, crop-to-bbox, rectangle-fill, mirror-duplicate, split-overlap, and dots-to-blocks. If Set C includes analogous tasks (e.g., different grids but the same types of rules), the same pipeline should apply.
+
+I expect the agent to \textbf{struggle} on Set C if those problems emphasize:
+
+\begin{itemize}
+\item \textbf{Size or structure change} that does not match our crop or rectangle-fill rules (e.g., scaling, tiling, or output size determined by counting).
+\item \textbf{Position-dependent or regional rules} (e.g., different transforms in different quadrants or depending on object position).
+\item \textbf{Counting or arithmetic} (e.g., output value or size as a function of the number of objects or cells).
+\item \textbf{Multi-step or compositional} tasks that require applying different operations to different parts of the grid.
+\end{itemize}
+
+To generalize, I plan to (1) keep the current pattern library and add new patterns discovered from Set B and Set C training data, (2) consider a simple ``pattern priority'' or cost so that more specific patterns (e.g., split-overlap) are tried before more general ones where both could apply, and (3) document which problem types remain out of scope so that future work can target them (e.g., with lightweight structure or counting modules).
+
+\section{Feedback hoped for from classmates}
+
+I would find it helpful to receive feedback on the following.
+
+\begin{itemize}
+\item \textbf{Pattern design:} Are there other simple, consistent patterns that appear often in Set B or Set C that I could add in the same ``validate on all training pairs, then apply to test'' style, without introducing heavy search or learning?
+\item \textbf{Order of patterns:} Does the current order of trying patterns (geometric first, then color mapping, then structural patterns) seem reasonable, or would reordering or grouping (e.g., all same-shape rules first) improve both accuracy and clarity?
+\item \textbf{Use of multiple predictions:} I use the three-prediction slot to add alternates (e.g., inverse rotation, alternate background, alternate inner-block size). Have others found better ways to use these slots (e.g., different pattern types vs.\ variants of one pattern)?
+\item \textbf{Efficiency vs.\ coverage:} My agent is fast but limited to a fixed set of patterns. For those using search or more flexible methods: how do you balance runtime with coverage, and do you hit the 40-minute Gradescope limit?
+\item \textbf{Set C preparation:} What kinds of problems have others seen or expect in Set C, and which strategies (e.g., object detection, symmetry detection, or simple program synthesis) have been most useful?
+\end{itemize}
+
+Some challenges I anticipate for later milestones are (1) knowing when to add a new pattern versus when the problem is simply out of scope for this style of agent, (2) avoiding overfitting to the 16 training problems while still capturing useful structure, and (3) scaling the pattern list without the code becoming unmaintainable. Feedback on how others structure and extend their agents would be valuable.
+
+\section{Conclusion}
+
+The Milestone B agent uses a fixed pipeline of pattern-based strategies: it validates each pattern against all training pairs and applies it to the test input only when it is fully consistent. It currently solves 8 of 16 Training B problems locally and returns up to three predictions per problem to improve robustness on the hidden Test B set. It performs well on rotation, reflection, color mapping, crop-to-bbox, rectangle-fill, mirror-duplicate, split-overlap, and dots-to-blocks problems, and struggles on tasks requiring counting, position-dependent rules, or multi-step reasoning. Runtime is linear in the number of training pairs and grid size and is well under the autograder limit. Planned improvements include adding patterns for the remaining training failures, generalizing existing patterns cautiously, and preparing for Set C by identifying which problem types transfer and which will require new design choices or feedback from peers.
+
+\end{document}

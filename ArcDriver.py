@@ -58,11 +58,13 @@ def load_arc_problems(path: str, problem_data: list[str]) -> list[ArcProblem]:
 
 
 if __name__ == "__main__":
-    
-    # Here you can use this to open other milestone data directories for running against
-    #  you'll should copy this code and change the path to the milestone you want to load (B, C or D)
-    milestone_path = os.path.join('Milestones', 'B')
-    milestone_data: list[str] = os.listdir(milestone_path)
+    # Run locally against Milestones/B, C, or D (use the folder your course provides).
+    milestone_path = os.path.join("Milestones", "D")
+    if not os.path.isdir(milestone_path):
+        milestone_path = os.path.join("Milestones", "C")
+    if not os.path.isdir(milestone_path):
+        milestone_path = os.path.join("Milestones", "B")
+    milestone_data: list[str] = [f for f in os.listdir(milestone_path) if f.endswith(".json")]
 
     arc_milestone_problems: list[ArcProblem] = load_arc_problems(milestone_path, milestone_data)
 

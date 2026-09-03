@@ -1,0 +1,179 @@
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper, top=1in, bottom=1.5in, left=1.5in, right=1.5in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{tgpagella} % Palatino font
+\usepackage{changepage} % For adjustwidth environment
+\usepackage{ragged2e} % For justification
+
+% Line spacing
+\setstretch{1.26}
+
+% Paragraph spacing - no indent, 8.5pt after
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8.5pt}
+
+% Justify text
+\justifying
+
+% Page numbering - 1" from bottom
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\thepage}
+\setlength{\footskip}{0.5in}
+
+% Heading 1: 11pt bold, ALL CAPS, 11pt before, 8.5pt after
+\titleformat{\section}
+  {\normalfont\fontsize{11}{13.86}\bfseries\uppercase}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{11pt}{8.5pt}
+
+% Heading 2: 11pt bold roman, sentence case, 8.5pt before/after
+\titleformat{\subsection}
+  {\normalfont\fontsize{11}{13.86}\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\subsection}{0pt}{8.5pt}{8.5pt}
+
+% Heading 3: 11pt bold italic, sentence case, 8.5pt before/after
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{11}{13.86}\bfseries\itshape}{\thesubsubsection}{1em}{}
+\titlespacing*{\subsubsection}{0pt}{8.5pt}{8.5pt}
+
+\captionsetup{
+  font={size=footnotesize, stretch=1.647},
+  labelfont={bf, it},
+  labelsep=endash,
+  margin=1in,
+  justification=justified
+}
+
+\begin{document}
+
+\begin{center}
+{\fontsize{17}{19.55}\selectfont ARC-AGI Milestone C Journal\par}
+\vspace{8.5pt}
+{\fontsize{11}{13.86}\selectfont 
+[Author Name]\\
+[Author Email]\par}
+\end{center}
+
+\begin{adjustwidth}{0.5in}{0.5in}
+\textbf{\textit{Abstract}}---This journal documents the Milestone~C ARC-AGI agent: a pattern-based solver that extends the Milestone~B pipeline with several Set~C--specific rules, validates each candidate pattern on all training pairs, and returns up to three predictions per test input. On the public Training~C set (16 problems), the agent currently solves 6 of 16 when evaluated locally with the course driver; Test~C performance is reported from Gradescope. The report summarizes how the agent works, where it succeeds and fails, runtime behavior, plans for the final submission, and expectations for Set~D. New content relative to Milestone~B focuses on Set~C patterns, updated scores, and revised improvement and generalization plans; the high-level validation strategy is unchanged and is referenced briefly in the appendix.
+\end{adjustwidth}
+
+\vspace{8.5pt}
+
+\section{How the agent currently functions}
+
+The agent is a \emph{multi-strategy pattern matcher}. It does not learn weights or search a large program space; instead, it tries a fixed library of transformations and structural rules in a defined order. For each candidate rule, it checks whether applying that rule to \emph{every} training input reproduces the corresponding training output (exact shape and pixel equality). Only rules that pass this consistency check are applied to the test input. The grader accepts a problem if any of up to three returned grids matches the hidden reference output.
+
+\subsection{Order of strategies and multiple predictions}
+
+Execution proceeds in phases. \textbf{First}, five rules added for Milestone~C are tried (each validated on all training pairs before use):
+
+\begin{itemize}
+  \item \textbf{Single-row triangle stair.} If the input is a single row with a leading run of identical non-zero cells, build a grid of height $W/2$ and width $W$ where row $r$ fills the first $k{+}r$ cells with that color (``staircase'' growth).
+  \item \textbf{Row mirror and vertical flip stack.} For each row, form $[\text{row},\ \text{row reversed}]$; stack those rows, then append their vertical flip, producing a $(2H)\times(2W)$ grid.
+  \item \textbf{Three-panel priority merge.} For $14$-column inputs with separator color~2 in columns 4 and~9, split into left (cols 0--3), middle (5--8), and right (10--13) panels; output cell $(i,j)$ is $\mathrm{L}_{ij}$ if non-zero, else $\mathrm{M}_{ij}$ if non-zero, else $\mathrm{R}_{ij}$.
+  \item \textbf{Move 3 toward 4.} If there is exactly one cell of value~3 and one of value~4, move the~3 one step toward the~4; if both row and column deltas are non-zero, the step is diagonal.
+  \item \textbf{Fill row when endpoints match.} If a row has exactly two non-zero entries at the first and last column and those values are equal, fill that entire row with that value.
+\end{itemize}
+
+\textbf{Second}, the agent runs the same \textbf{same-shape geometric} family as in Milestone~B (identity, rotations, flips, transpose, and four rotation--flip compositions), keeping up to three distinct predictions. If exactly one $90^\circ$ or $270^\circ$ rotation fits the training data, it also adds the inverse rotation as an extra guess.
+
+\textbf{Third}, it applies the remaining Milestone~B patterns in sequence: \textbf{global color mapping} (consistent per-cell color replacement when input and output shapes match); \textbf{split-overlap} (odd-width separator column, overlap of left and right halves); \textbf{dots to $3{\times}3$ blocks}; \textbf{crop to bounding box} (fixed or variable output shape, with optional non-zero background); \textbf{rectangle border fill}; and \textbf{vertical/horizontal mirror-duplicate} of partial content.
+
+The agent uses \textbf{direct pixel comparison} against training outputs to accept or reject a rule. It does not segment objects symbolically or run a general-purpose solver; ``recognition'' is implicit in whether a hand-designed rule fires on all training pairs.
+
+\subsection{Selection versus enumeration}
+
+The agent \emph{selects} among approaches only in the sense of pipeline order: the first strategy that yields valid training fits may fill the prediction list before later strategies run. It does not score or rank hypotheses beyond that order. It \emph{generates multiple variations} mainly by accumulating distinct geometric fits (up to three) and occasional alternates (e.g., second rectangle-fill size, paired rotations).
+
+\section{Agent performance on Set C}
+
+Performance is reported separately for \textbf{Training~C} (16 problems, available locally in \texttt{Milestones/C}) and \textbf{Test~C} (16 hidden problems, scored only on Gradescope).
+
+Using the course \texttt{ArcDriver} locally on the Training~C JSON files, the agent currently solves \textbf{6 of 16} Training~C problems. On Gradescope, my latest Milestone~C submission solves \textbf{[X] of 16} Test~C problems (replace \textbf{[X]} with the count from the autograder after selecting the graded submission). Together, the publicly known score is \textbf{6/16 Training~C} and \textbf{[X]/16 Test~C}.
+
+\section{Problems the agent handles well}
+
+The agent does well when a problem instance matches one of its explicit rules \emph{and} that rule is consistent across all training demonstrations.
+
+\begin{itemize}
+  \item \textbf{Transpose and other global same-shape maps.} Problem \texttt{74dd1130} is solved by the geometric phase (transpose fits all training pairs). More generally, any task explained by a single rigid transform in $\texttt{\_SAME\_SHAPE\_TRANSFORMS}$ is captured here.
+  \item \textbf{Structured tiling and symmetry.} \texttt{62c24649} is solved by row-wise concatenation with reversal and vertical stacking---a fixed spatial recipe the mirror-stack module encodes.
+  \item \textbf{Width-doubling ``stair'' from one row.} \texttt{bbc9ae5d} matches the single-row triangle-stair pattern.
+  \item \textbf{Separator-based merging.} \texttt{cf98881b} matches the 14-column, two-separator layout and L/M/R priority merge.
+  \item \textbf{Single-step motion between markers.} \texttt{dc433765} matches ``move 3 one step toward 4'' with diagonal motion when appropriate.
+  \item \textbf{Endpoint row completion.} \texttt{22eb0ac0} matches rows where only the two endpoints are non-zero and equal; those rows are filled.
+\end{itemize}
+
+In each case, the agent performs well because the transformation is \textbf{uniform, local or global in a simple way, and checkable by exhaustive comparison} on small grids; the bottleneck is whether the task is \emph{exactly} one of the implemented templates.
+
+\section{Problems the agent struggles on}
+
+On the remaining Training~C problems (10 of 16 locally), the agent fails to produce a correct grid in its top three guesses. Typical reasons include:
+
+\begin{itemize}
+  \item \textbf{No matching template.} Many ARC tasks require rules that are not implemented (e.g., counting, conditional replication, drawing between landmarks, or multi-stage programs). The agent never fires a rule, or fires the wrong early rule, so predictions are empty or incorrect.
+  \item \textbf{Complex layouts and relational reasoning.} Tasks with large sparse grids, interacting objects, or nested structure (e.g., maze-like regions, hierarchical blocks, or ``complete the pattern'' across non-local cues) are not covered by bbox crops, fixed merges, or single-step motion.
+  \item \textbf{Color and role ambiguity.} Rules hard-coded to specific separators (e.g., column~4 and~9 equal to~2) or to values 3 and~4 do not generalize when the task uses different symbols or geometry.
+  \item \textbf{Priority and ordering.} If two templates could plausibly apply, only the earlier pipeline stage is explored first; there is no backtracking or consistency ranking beyond training fit.
+\end{itemize}
+
+So the agent tends to fail when the task needs \textbf{new abstractions} or \textbf{deeper inference} than pixel-level pattern checks.
+
+\section{Efficiency}
+
+The implementation uses NumPy array operations and Python loops only over small grids (ARC grids are at most $30{\times}30$) and a bounded number of training pairs per problem.
+
+Let $P$ be the number of pattern types attempted in the worst case, $T$ the number of training pairs, and $N$ the total number of cells per grid (typically $HW \le 900$). Most checks are $O(T \cdot N)$ per pattern for equality and simple transforms; geometric transforms are $O(N)$ per application. The overall cost per problem is linear in $T$ and $N$ for the current library, with a modest constant factor from the number of patterns.
+
+In an informal local benchmark (MacBook-class machine, Python~3.9, five consecutive full passes over all 16 Training~C problems with \texttt{ArcDriver}), total wall time was on the order of \textbf{0.08~s} for five passes, i.e.\ roughly \textbf{15--20~ms per full 16-problem pass} or about \textbf{1~ms per problem} on average. Times are small enough that the autograder limit is not a concern; the agent does not ``slow down'' dramatically on larger grids within ARC bounds because $N$ stays bounded. The dominant cost is repeated training validation for each pattern, not test-input size alone.
+
+\section{Planned improvements before the final submission}
+
+\begin{itemize}
+  \item \textbf{Additional patterns from error analysis.} Manually inspect remaining Training~C failures (and safe public examples) to add a small number of new templates with the same ``validate on all training pairs'' discipline, prioritizing recurring motifs.
+  \item \textbf{Conflict resolution.} When multiple patterns fit training data, prefer more specific rules (e.g., structured merges) over generic ones (e.g., broad geometric transforms) using a simple priority or description-length heuristic.
+  \item \textbf{Lightweight search.} For a few high-value families, try limited discrete search (e.g., small parameter grids for crop margins or symmetry axes) only when cheap filters suggest a match.
+  \item \textbf{Regression testing.} Keep a local script that scores Training~B/C after each change so new rules do not break old ones.
+\end{itemize}
+
+\section{Generalization toward Set D}
+
+I expect \textbf{continued strength} on tasks that resemble current templates: global geometry, simple crops, separator-based splits, fixed symmetries, and small rule sets that can be verified on all training pairs.
+
+I expect \textbf{continued weakness} on tasks requiring \textbf{novel relational concepts} (e.g., dynamic object counts, long-range dependencies, or language-like instructions) unless Set~D overlaps the expanding pattern library. The main risk is \textbf{coverage}: each milestone adds unseen task types, so the agent will need either more templates or a more general search or learning layer to avoid falling behind on diversity.
+
+\section{Feedback sought from classmates}
+
+I would welcome peer feedback on the following:
+
+\begin{itemize}
+  \item \textbf{Which failures matter most?} If others have solved specific Training~C IDs I still miss, comparing our rule descriptions could reveal a compact generalization I have not coded.
+  \item \textbf{Pipeline ordering.} Whether anyone has found a better default order than ``Set~C--specific rules first, then geometry, then Milestone~B patterns,'' or cases where that order systematically hurts.
+  \item \textbf{Three-prediction budget.} How others allocate guesses (diversity vs.\ refinement) for hidden tests when uncertain.
+  \item \textbf{Scoping the final project.} Trade-offs between adding many brittle patterns versus investing in a small search or program-synthesis core given the same deadline.
+\end{itemize}
+
+Challenges I expect (or already face) include \textbf{deciding when to stop adding brittle rules}, \textbf{avoiding overfitting to public training IDs}, and \textbf{keeping the codebase maintainable} as the pattern list grows. Comments from classmates who have structured their agents differently would be especially useful.
+
+\section{Conclusion}
+
+The Milestone~C agent extends the Milestone~B pipeline with additional hand-crafted patterns aimed at Set~C structure, while preserving the same validation principle: every rule must agree with all training input--output pairs before it is used on the test input. Locally, it solves 6 of 16 Training~C problems; Test~C performance is \textbf{[X]/16} on Gradescope. The main limitations are incomplete template coverage and shallow reasoning; planned work focuses on targeted new patterns, better disambiguation among fits, and light search, while tracking regression on earlier milestones.
+
+\appendix
+
+\section{Relationship to Milestone B}
+
+The Milestone~C implementation \textbf{retains} the full Milestone~B strategy list (geometric transforms, color mapping, split-overlap, dots-to-blocks, crop variants, rectangle fill, mirror-duplicates) and the same training-consistency check. \textbf{New for Milestone~C} are the five patterns listed in Section~1 (triangle stair, mirror--flip stack, three-panel merge, move-3-toward-4, endpoint row fill), placed \emph{before} the geometric phase in \texttt{make\_predictions}. For a line-by-line description of the Milestone~B patterns, see the Milestone~B journal; this document does not repeat that material so readers can identify Milestone~C--specific content quickly.
+
+\end{document}
